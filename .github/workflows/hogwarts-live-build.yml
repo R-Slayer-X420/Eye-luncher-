@@ -1,0 +1,51 @@
+name: Build Hogwarts Live APK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/hogwarts-live-build.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout build source
+        uses: actions/checkout@v4
+        with:
+          path: source
+      - name: Checkout Hogwarts assets
+        uses: actions/checkout@v4
+        with:
+          repository: phoenixshadowfire94/Hogwarts-live
+          path: hogwarts-assets
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Prepare Hogwarts app assets
+        run: |
+          cd source
+          unzip -q EyeLauncher.zip -d extracted
+          PROJECT="$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)"
+          test -n "$PROJECT" || { echo "Android source project missing"; exit 1; }
+          mkdir -p "$PROJECT/app/src/main/assets/hogwarts"
+          cp ../hogwarts-assets/*.mp4 "$PROJECT/app/src/main/assets/hogwarts/" || true
+          cp ../hogwarts-assets/*.png "$PROJECT/app/src/main/assets/hogwarts/" || true
+          cp ../hogwarts-assets/*.jpg "$PROJECT/app/src/main/assets/hogwarts/" || true
+          echo "$PROJECT" > ../project-path.txt
+      - name: Build APK
+        run: |
+          PROJECT="$(cat project-path.txt)"
+          cd "source/$PROJECT"
+          chmod +x gradlew 2>/dev/null || true
+          if [ -x gradlew ]; then ./gradlew assembleDebug --stacktrace
+          else gradle assembleDebug --stacktrace
+          fi
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hogwarts-Live-new-build
+          path: source/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
