@@ -25,13 +25,21 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools,platforms;android-35,build-tools;35.0.0'
+          packages: |
+            platform-tools
+            platforms;android-35
+            build-tools;35.0.0
       - name: Prepare Hogwarts app assets
         run: |
           cd source
           unzip -q EyeLauncher.zip -d extracted
           PROJECT="$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)"
           test -n "$PROJECT" || { echo "Android source project missing"; exit 1; }
+          echo "PROJECT_ROOT=$PROJECT"
+          echo "=== Android project files ==="
+          find "$PROJECT" -maxdepth 5 -type f | sort | head -250
+          echo "=== Kotlin/Java entry points ==="
+          find "$PROJECT/app/src/main" -type f \( -name "*.kt" -o -name "*.java" -o -name "*.xml" \) -print | sort
           mkdir -p "$PROJECT/app/src/main/assets/hogwarts"
           cp ../hogwarts-assets/*.mp4 "$PROJECT/app/src/main/assets/hogwarts/" || true
           cp ../hogwarts-assets/*.png "$PROJECT/app/src/main/assets/hogwarts/" || true
