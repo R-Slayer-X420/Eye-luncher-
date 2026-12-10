@@ -63,21 +63,16 @@ jobs:
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
-      - name: Repair malformed CharacterStore source
+      - name: Verify CharacterStore source
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
           test -f "$STORE" || { echo "CharacterStore.kt not found"; exit 1; }
-          echo "=== CharacterStore source lines 145-190 before repair ==="
-          nl -ba "$STORE" | sed -n '145,190p'
-          echo "=== Comment token counts ==="
-          grep -o '/\\*' "$STORE" | wc -l
-          grep -o '\\*/' "$STORE" | wc -l
-          # The malformed file has an unterminated nested comment. Add enough
-          # closing delimiters at EOF to close all open Kotlin block comments.
-          for n in $(seq 1 12); do printf '*/\\n' >> "$STORE"; done
-          echo "=== CharacterStore source ending after repair ==="
-          tail -n 30 "$STORE"
+          echo "=== CharacterStore source ending ==="
+          tail -n 12 "$STORE"
+          echo "=== Kotlin block comment counts ==="
+          printf 'opens: '; grep -o '/\\*' "$STORE" | wc -l
+          printf 'closes: '; grep -o '\\*/' "$STORE" | wc -l
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
