@@ -69,8 +69,8 @@ jobs:
           mkdir -p "$ASSET_DIR"
           # Keep the original wallpapers, dock art, and companion source assets together.
           find ../hogwarts-assets -maxdepth 1 -type f \( \
-            -iname '*.mp4' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\
-            -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.json' \\
+            -iname '*.mp4' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
+            -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.json' \
           \) -exec cp -n {} "$ASSET_DIR/" \;
           # Include the supplied owl packs as unpacked assets so model/animation files
           # are available to the app without shipping an opaque nested ZIP.
