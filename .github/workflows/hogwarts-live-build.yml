@@ -26,6 +26,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
@@ -63,10 +65,25 @@ jobs:
           else
             echo "CharacterStore.kt not found; skipping optional owl store repair"
           fi
-          mkdir -p "$PROJECT/app/src/main/assets/hogwarts"
-          cp ../hogwarts-assets/*.mp4 "$PROJECT/app/src/main/assets/hogwarts/" || true
-          cp ../hogwarts-assets/*.png "$PROJECT/app/src/main/assets/hogwarts/" || true
-          cp ../hogwarts-assets/*.jpg "$PROJECT/app/src/main/assets/hogwarts/" || true
+          ASSET_DIR="$PROJECT/app/src/main/assets/hogwarts"
+          mkdir -p "$ASSET_DIR"
+          # Keep the original wallpapers, dock art, and companion source assets together.
+          find ../hogwarts-assets -maxdepth 1 -type f \\( \
+            -iname '*.mp4' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\
+            -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.json' \\
+          \\) -exec cp -n {} "$ASSET_DIR/" \\;
+          # Include the supplied owl packs as unpacked assets so model/animation files
+          # are available to the app without shipping an opaque nested ZIP.
+          mkdir -p "$ASSET_DIR/owl-buddy" "$ASSET_DIR/owl-3d"
+          if [ -f ../hogwarts-assets/Owl_Buddy_Asset_Pack.zip ]; then
+            unzip -oq ../hogwarts-assets/Owl_Buddy_Asset_Pack.zip -d "$ASSET_DIR/owl-buddy"
+          fi
+          if [ -f ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip ]; then
+            unzip -oq ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip -d "$ASSET_DIR/owl-3d"
+          fi
+          echo "=== Included Hogwarts asset summary ==="
+          find "$ASSET_DIR" -type f -printf '%P (%s bytes)\\n' | sort
+          test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
       - name: Build APK
         run: |
