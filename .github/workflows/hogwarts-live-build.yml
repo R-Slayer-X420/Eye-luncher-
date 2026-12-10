@@ -121,6 +121,27 @@ jobs:
           echo "=== Repaired source boundaries ==="
           nl -ba "$STORE" | sed -n '25,60p'
           tail -n 12 "$STORE"
+      - name: Inspect launcher source and prepared Hogwarts assets
+        run: |
+          PROJECT="$(cat project-path.txt)"
+          echo "=== PROJECT FILES ==="
+          find "source/$PROJECT/app/src/main" -maxdepth 5 -type f -printf '%P (%s bytes)\n' | sort
+          echo "=== MAIN ACTIVITY ==="
+          find "source/$PROJECT/app/src/main" -name MainActivity.kt -o -name MainActivity.java | while read f; do sed -n '1,260p' "$f"; done
+          echo "=== APP ENTRY ==="
+          find "source/$PROJECT/app/src/main" -name AppEntry.kt -o -name AppEntry.java | while read f; do sed -n '1,260p' "$f"; done
+          echo "=== MANIFEST ==="
+          cat "source/$PROJECT/app/src/main/AndroidManifest.xml"
+          echo "=== PREPARED ASSETS ==="
+          find "source/$PROJECT/app/src/main/assets/hogwarts" -type f -printf '%P (%s bytes)\n' | sort
+          tar -czf source-diagnostic.tar.gz -C "source/$PROJECT" app/src/main app/build.gradle.kts build.gradle.kts settings.gradle.kts gradle.properties 2>/dev/null || tar -czf source-diagnostic.tar.gz -C "source/$PROJECT" app/src/main
+      - name: Upload source diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hogwarts-source-diagnostic
+          path: source-diagnostic.tar.gz
+          if-no-files-found: warn
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
