@@ -69,7 +69,8 @@ jobs:
           im = Image.open(src).convert("RGBA")
           w, h = im.size
           # First top-left pose: a complete owl with hat and scarf, not the full sprite sheet.
-          im.crop((0, 0, round(w * 0.21), round(h * 0.35))).save(dst)
+          # Owl Friend sheet is a 5-column by 3-row grid. Crop exactly the first cell.
+          im.crop((0, 0, w // 5, h // 3)).save(dst)
           print("Created single-pose Owl Friend image:", Image.open(dst).size)
           PY
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
@@ -83,15 +84,22 @@ jobs:
           mkdir -p "$MAIN"
           cat > "$MAIN/HogwartsHomeActivity.kt" <<'KOTLIN'
           package com.example.eyelauncher
-          
+
           import android.app.AlertDialog
           import android.content.Intent
           import android.content.pm.PackageManager
           import android.graphics.*
           import android.graphics.drawable.Drawable
+          import android.graphics.drawable.GradientDrawable
           import android.media.MediaPlayer
+          import android.media.tv.TvContract
+          import android.media.tv.TvInputInfo
+          import android.media.tv.TvInputManager
+          import android.net.Uri
           import android.os.Bundle
           import android.os.Handler
+          import android.os.Looper
+          import android.provider.Settings
           import android.view.*
           import android.widget.*
           import androidx.appcompat.app.AppCompatActivity
@@ -102,169 +110,347 @@ jobs:
           import java.text.SimpleDateFormat
           import java.util.Date
           import java.util.Locale
-          
+
           class HogwartsHomeActivity : AppCompatActivity() {
-              data class AppTile(val name:String,val icon:Drawable,val intent:Intent)
+              data class AppTile(val pkg:String,val name:String,val icon:Drawable,val intent:Intent)
               private val prefs by lazy { getSharedPreferences("hogwarts_live", MODE_PRIVATE) }
               private val videos=listOf("diagon-alley.mp4","great-hall-hogwarts.mp4","gryffindor-common-room.mp4","hogsmate.mp4","winter-hogwarts.mp4")
               private val docks=listOf("hogwarts_dock_1_moonlit_castle.png","hogwarts_dock_2_four_houses(1).png","hogwarts_dock_3_enchanted_study(1).png","hogwarts_dock_4_hogwarts_express(1).png","hogwarts_dock_5_patronus(1).png")
               private val pinIcons=listOf("settings-wizarding-dock-icon(1).jpg","ps5-wizarding-dock-icon.jpg","switch-wizarding-dock-icon.jpg","hdmi-3-wizarding-dock-icon.jpg")
               private val pinLabels=listOf("Settings","PS5","Switch","HDMI 3")
+              private val xSlots=floatArrayOf(.19f,.265f,.34f,.415f,.585f,.66f,.735f,.81f)
+              private val handler=Handler(Looper.getMainLooper())
               private lateinit var root:FrameLayout
               private lateinit var video:TextureView
               private lateinit var dock:ImageView
-              private lateinit var row:LinearLayout
               private lateinit var clock:TextView
               private lateinit var date:TextView
+              private lateinit var pageLabel:TextView
               private lateinit var owl:ImageView
+              private val tiles=ArrayList<FrameLayout>()
+              private val icons=ArrayList<ImageView>()
+              private val labels=ArrayList<TextView>()
+              private var owlFrames=listOf<Bitmap>()
               private var player:MediaPlayer?=null
-              private var surface:Surface?=null
+              private var playerSurface:Surface?=null
+              private var cachedVideo:File?=null
               private var wallpaper=prefs.getInt("wallpaper",0).coerceIn(0,4)
               private var theme=prefs.getInt("dock",1).coerceIn(1,5)
               private var page=0
               private var focusIndex=0
-              private var apps= emptyList<AppTile>()
-              private val handler=Handler()
+              private var moving=false
+              private var apps= mutableListOf<AppTile>()
+              private var resumed=false
+              private var videoWidth=0
+              private var videoHeight=0
               private fun dp(v:Float)=(v*resources.displayMetrics.density).toInt()
-              private fun bitmap(file:String):Bitmap?=try{assets.open("hogwarts/"+file).use{BitmapFactory.decodeStream(it)}}catch(_:Exception){null}
-          
+              private fun assetBitmap(name:String):Bitmap?=try{assets.open("hogwarts/"+name).use{BitmapFactory.decodeStream(it)}}catch(_:Exception){null}
+              private fun setOwlFrame(index:Int){if(owlFrames.isNotEmpty())owl.setImageBitmap(owlFrames[index.coerceIn(0,owlFrames.lastIndex)])}
+
               override fun onCreate(state:Bundle?){
                   super.onCreate(state)
                   WindowCompat.setDecorFitsSystemWindows(window,false)
                   window.decorView.keepScreenOn=true
-                  makeHome()
-                  discoverApps()
-                  playBackground()
-                  val tick=object:Runnable{override fun run(){clock.text=SimpleDateFormat("hh:mm",Locale.getDefault()).format(Date());date.text=SimpleDateFormat("EEEE d MMMM",Locale.getDefault()).format(Date());handler.postDelayed(this,15000)}}
-                  tick.run()
+                  loadOwlFrames()
+                  buildHome()
+                  loadApps()
+                  updateHud()
+                  handler.post(object:Runnable{override fun run(){updateHud();handler.postDelayed(this,15000)}})
+                  prepareWallpaper()
+                  owl.post{
+                      owl.translationY=-heightPixels().toFloat()*.55f
+                      owl.alpha=0f
+                      owl.animate().translationY(0f).alpha(1f).setDuration(900).start()
+                  }
+                  handler.postDelayed(object:Runnable{override fun run(){if(!isFinishing&&owlFrames.size>2){setOwlFrame(2);handler.postDelayed({if(!isFinishing)setOwlFrame(0)},220)};handler.postDelayed(this,9000)}},5000)
               }
-              private fun makeHome(){
-                  root=FrameLayout(this).apply{setBackgroundColor(Color.BLACK);clipChildren=false}
+              private fun heightPixels()=resources.displayMetrics.heightPixels
+
+              private fun loadOwlFrames(){
+                  val sheet=assetBitmap("owl friend 2.png")?:assetBitmap("owl-companion.png")?:return
+                  val cellW=sheet.width/5
+                  val cellH=sheet.height/3
+                  val frames=ArrayList<Bitmap>()
+                  for(row in 0..2)for(col in 0..4){
+                      val x=col*cellW;val y=row*cellH
+                      frames.add(Bitmap.createBitmap(sheet,x,y,cellW,cellH))
+                  }
+                  owlFrames=frames
+              }
+
+              private fun buildHome(){
+                  root=FrameLayout(this).apply{setBackgroundColor(Color.BLACK);clipChildren=false;clipToPadding=false}
                   video=TextureView(this)
+                  video.surfaceTextureListener=object:TextureView.SurfaceTextureListener{
+                      override fun onSurfaceTextureAvailable(st:SurfaceTexture,w:Int,h:Int){cachedVideo?.let{startPlayer(st,it)}}
+                      override fun onSurfaceTextureSizeChanged(st:SurfaceTexture,w:Int,h:Int){applyVideoTransform(w,h)}
+                      override fun onSurfaceTextureDestroyed(st:SurfaceTexture):Boolean{stopPlayer();return true}
+                      override fun onSurfaceTextureUpdated(st:SurfaceTexture){}
+                  }
                   root.addView(video,FrameLayout.LayoutParams(-1,-1))
-                  root.addView(View(this).apply{background=android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x25030A19,0x00000000,0x76000000))},FrameLayout.LayoutParams(-1,-1))
-                  clock=TextView(this).apply{textSize=36f;setTextColor(Color.WHITE);typeface=Typeface.create("serif",Typeface.BOLD);setShadowLayer(7f,0f,2f,Color.BLACK)}
-                  date=TextView(this).apply{textSize=15f;setTextColor(0xFFEAD9B5.toInt());typeface=Typeface.create("serif",Typeface.NORMAL);setShadowLayer(5f,0f,1f,Color.BLACK)}
-                  val header=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;addView(clock);addView(date)}
-                  root.addView(header,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply{leftMargin=dp(46f);topMargin=dp(30f)})
-                  root.addView(TextView(this).apply{text="HOGWARTS  •  LIVE";textSize=12f;letterSpacing=.22f;setTextColor(0xDDEAD9B5.toInt());typeface=Typeface.create("serif",Typeface.BOLD)},FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{rightMargin=dp(48f);topMargin=dp(38f)})
-                  dock=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_XY;setImageBitmap(bitmap(docks[theme-1]))}
-                  root.addView(dock,FrameLayout.LayoutParams(-1,dp(126f),Gravity.BOTTOM).apply{bottomMargin=dp(8f)})
-                  row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;clipChildren=false}
-                  root.addView(row,FrameLayout.LayoutParams(-1,dp(106f),Gravity.BOTTOM).apply{leftMargin=(resources.displayMetrics.widthPixels*.205f).toInt();rightMargin=(resources.displayMetrics.widthPixels*.17f).toInt();bottomMargin=dp(18f)})
-                  owl=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;alpha=0f;setImageBitmap(owlSprite())}
-                  root.addView(owl,FrameLayout.LayoutParams(dp(82f),dp(90f),Gravity.BOTTOM or Gravity.START))
+                  val shade=View(this).apply{background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(0x30030A19,0x00000000,0x90000000))}
+                  root.addView(shade,FrameLayout.LayoutParams(-1,-1))
+                  clock=TextView(this).apply{textSize=34f;setTextColor(Color.WHITE);typeface=Typeface.create("serif",Typeface.BOLD);setShadowLayer(7f,0f,2f,Color.BLACK)}
+                  date=TextView(this).apply{textSize=17f;setTextColor(0xFFFFE8BD.toInt());typeface=Typeface.create("serif",Typeface.NORMAL);setShadowLayer(6f,0f,2f,Color.BLACK)}
+                  root.addView(clock,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.START).apply{leftMargin=dp(48f);topMargin=dp(34f)})
+                  root.addView(date,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{rightMargin=dp(48f);topMargin=dp(42f)})
+                  pageLabel=TextView(this).apply{textSize=12f;letterSpacing=.12f;setTextColor(0xFFFFE8BD.toInt());setShadowLayer(4f,0f,1f,Color.BLACK);visibility=View.GONE}
+                  root.addView(pageLabel,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=dp(42f)})
+                  dock=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_XY;setImageBitmap(assetBitmap(docks[theme-1]));contentDescription="Hogwarts dock theme"}
+                  root.addView(dock,FrameLayout.LayoutParams(-1,dp(126f),Gravity.BOTTOM).apply{bottomMargin=dp(5f)})
+                  for(i in 0 until 8){
+                      val tile=FrameLayout(this).apply{isFocusable=true;isFocusableInTouchMode=true;isClickable=true;clipChildren=false}
+                      val glow=View(this).apply{
+                          background=GradientDrawable().apply{shape=GradientDrawable.OVAL;setColor(0x334AA7FF);setStroke(dp(2f),0xFFFFD98A.toInt())}
+                          alpha=0f
+                      }
+                      tile.addView(glow,FrameLayout.LayoutParams(dp(66f),dp(66f),Gravity.CENTER))
+                      val icon=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;contentDescription=if(i<4)pinLabels[i] else "Installed app"}
+                      tile.addView(icon,FrameLayout.LayoutParams(dp(50f),dp(50f),Gravity.CENTER).apply{topMargin=-dp(8f)})
+                      val label=TextView(this).apply{textSize=10f;gravity=Gravity.CENTER;maxLines=1;ellipsize=android.text.TextUtils.TruncateAt.END;setTextColor(0xFFFFF1D5.toInt());typeface=Typeface.create("serif",Typeface.BOLD);setShadowLayer(4f,0f,1f,Color.BLACK)}
+                      tile.addView(label,FrameLayout.LayoutParams(dp(86f),dp(20f),Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+                      tile.setTag(glow)
+                      tile.onFocusChangeListener=View.OnFocusChangeListener{v,has->
+                          val g=v.getTag() as View
+                          g.animate().alpha(if(has)1f else 0f).setDuration(180).start()
+                          v.animate().scaleX(if(has)1.13f else 1f).scaleY(if(has)1.13f else 1f).setDuration(160).start()
+                          if(has){focusIndex=i;positionOwl(v);setOwlFrame(5)}
+                      }
+                      tile.setOnClickListener{activate(i)}
+                      tiles.add(tile);icons.add(icon);labels.add(label)
+                      val lp=FrameLayout.LayoutParams(dp(88f),dp(94f),Gravity.BOTTOM or Gravity.START)
+                      lp.leftMargin=(resources.displayMetrics.widthPixels*xSlots[i]).toInt()-dp(44f)
+                      lp.bottomMargin=dp(19f)
+                      root.addView(tile,lp)
+                  }
+                  owl=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER;alpha=0f;contentDescription="Owl Friend companion"}
+                  root.addView(owl,FrameLayout.LayoutParams(dp(88f),dp(96f),Gravity.TOP or Gravity.START))
                   setContentView(root)
+                  updateTiles()
                   root.isFocusableInTouchMode=true
                   root.requestFocus()
               }
-              private fun owlSprite():Bitmap? = bitmap("owl-companion.png")
-          
-              private fun discoverApps(){
+
+              private fun updateHud(){
+                  if(!::clock.isInitialized)return
+                  clock.text=SimpleDateFormat("hh:mm",Locale.getDefault()).format(Date())
+                  date.text=SimpleDateFormat("EEE, d MMM yyyy",Locale.getDefault()).format(Date())
+              }
+
+              private fun positionOwl(v:View){
+                  val p=IntArray(2);v.getLocationOnScreen(p)
+                  val lp=owl.layoutParams as FrameLayout.LayoutParams
+                  lp.gravity=Gravity.TOP or Gravity.START
+                  lp.leftMargin=(p[0]+v.width/2-dp(44f)).coerceIn(0,resources.displayMetrics.widthPixels-dp(88f))
+                  lp.topMargin=(p[1]-dp(100f)).coerceAtLeast(dp(8f))
+                  owl.layoutParams=lp
+                  owl.animate().alpha(1f).setDuration(160).start()
+                  handler.removeCallbacksAndMessages("owl-return")
+                  handler.postDelayed({if(!moving)setOwlFrame(0)},650)
+              }
+
+              private fun loadApps(){
                   Thread{
                       val pm=packageManager
                       val found=LinkedHashMap<String,AppTile>()
                       for(cat in listOf(Intent.CATEGORY_LEANBACK_LAUNCHER,Intent.CATEGORY_LAUNCHER)){
-                          val q=Intent(Intent.ACTION_MAIN).addCategory(cat)
-                          for(r in pm.queryIntentActivities(q,PackageManager.MATCH_ALL)){
+                          val query=Intent(Intent.ACTION_MAIN).addCategory(cat)
+                          for(r in pm.queryIntentActivities(query,PackageManager.MATCH_ALL)){
                               val pkg=r.activityInfo.packageName
                               if(pkg==packageName||found.containsKey(pkg))continue
                               val launch=pm.getLeanbackLaunchIntentForPackage(pkg)?:pm.getLaunchIntentForPackage(pkg)?:continue
-                              found[pkg]=AppTile(r.loadLabel(pm).toString(),r.loadIcon(pm),launch)
+                              found[pkg]=AppTile(pkg,r.loadLabel(pm).toString(),r.loadIcon(pm),launch)
                           }
                       }
-                      apps=found.values.sortedBy{it.name.lowercase(Locale.getDefault())}
-                      runOnUiThread{drawTiles()}
+                      val saved=(prefs.getString("order","")?:"").split("\\n").filter{it.isNotBlank()}
+                      val ordered=ArrayList<AppTile>()
+                      for(pkg in saved)found.remove(pkg)?.let{ordered.add(it)}
+                      ordered.addAll(found.values.sortedBy{it.name.lowercase(Locale.getDefault())})
+                      runOnUiThread{
+                          apps=ordered
+                          page=page.coerceAtMost(maxPage())
+                          updateTiles()
+                          focusTile(focusIndex)
+                      }
                   }.start()
               }
-              private fun drawTiles(){
-                  row.removeAllViews()
-                  val pageApps=apps.drop(page*4).take(4)
+
+              private fun maxPage()=if(apps.isEmpty())0 else (apps.size-1)/4
+              private fun updateTiles(){
+                  if(!::dock.isInitialized)return
+                  dock.setImageBitmap(assetBitmap(docks[theme-1]))
                   for(i in 0 until 8){
-                      val tile=FrameLayout(this).apply{isFocusable=true;isClickable=true;clipChildren=false}
-                      val content=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER}
-                      val icon=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_CENTER}
-                      val label=TextView(this).apply{textSize=10f;gravity=Gravity.CENTER;maxLines=1;setTextColor(0xFFFFF1D5.toInt());typeface=Typeface.create("serif",Typeface.BOLD);setShadowLayer(4f,0f,1f,Color.BLACK)}
-                      content.addView(icon,LinearLayout.LayoutParams(dp(48f),dp(48f)))
-                      content.addView(label,LinearLayout.LayoutParams(-1,dp(21f)))
-                      tile.addView(content,FrameLayout.LayoutParams(-1,-1))
-                      if(i<4){icon.setImageBitmap(bitmap(pinIcons[i]));label.text=pinLabels[i]}
-                      else if(i-4<pageApps.size){icon.setImageDrawable(pageApps[i-4].icon);label.text=pageApps[i-4].name}
-                      else tile.visibility=View.INVISIBLE
-                      tile.onFocusChangeListener=View.OnFocusChangeListener{v,has->
-                          v.animate().scaleX(if(has)1.14f else 1f).scaleY(if(has)1.14f else 1f).setDuration(140).start()
-                          if(has){focusIndex=i;placeOwl(v)}
+                      if(i<4){
+                          icons[i].setImageBitmap(assetBitmap(pinIcons[i]))
+                          labels[i].text=pinLabels[i]
+                          tiles[i].visibility=View.VISIBLE
+                      }else{
+                          val index=page*4+i-4
+                          val app=apps.getOrNull(index)
+                          if(app==null){tiles[i].visibility=View.INVISIBLE}
+                          else{tiles[i].visibility=View.VISIBLE;icons[i].setImageDrawable(app.icon);labels[i].text=app.name}
                       }
-                      tile.setOnClickListener{
-                          when(i){0->settings();1->inputHelp("PS5","HDMI 1");2->inputHelp("Switch","HDMI 2");3->inputHelp("HDMI 3","HDMI 3 / Link");else->if(i-4<pageApps.size)try{startActivity(pageApps[i-4].intent)}catch(_:Exception){}}
-                      }
-                      row.addView(tile,LinearLayout.LayoutParams(0,-1,if(i==3)1.3f else 1f))
                   }
-                  row.post{row.getChildAt(focusIndex.coerceIn(0,7))?.requestFocus()}
+                  pageLabel.text=if(maxPage()>0)"APPS  "+(page+1)+" / "+(maxPage()+1) else ""
+                  pageLabel.visibility=if(maxPage()>0)View.VISIBLE else View.GONE
               }
-              private fun placeOwl(v:View){
-                  val p=IntArray(2);v.getLocationOnScreen(p)
-                  val lp=owl.layoutParams as FrameLayout.LayoutParams
-                  lp.gravity=Gravity.TOP or Gravity.START
-                  lp.leftMargin=p[0]+v.width/2-dp(41f)
-                  lp.topMargin=(p[1]-dp(83f)).coerceAtLeast(dp(4f))
-                  owl.layoutParams=lp
-                  owl.animate().alpha(1f).setDuration(160).start()
+
+              private fun focusTile(index:Int){
+                  val i=index.coerceIn(0,7)
+                  if(tiles[i].visibility==View.VISIBLE)tiles[i].requestFocus()
               }
-              private fun inputHelp(label:String,port:String){
-                  AlertDialog.Builder(this).setTitle(label).setMessage("Select $port using your TCL TV input selector.").setPositiveButton("OK",null).show()
+
+              private fun activate(i:Int){
+                  when(i){
+                      0->showSettings()
+                      1->switchHdmi(1,"PS5")
+                      2->switchHdmi(2,"Switch")
+                      3->switchHdmi(3,"HDMI 3 / Link")
+                      else->{
+                          val app=apps.getOrNull(page*4+i-4)?:return
+                          setOwlFrame(12)
+                          handler.postDelayed({launchApp(app)},180)
+                      }
+                  }
               }
-              private fun settings(){
-                  val choices=arrayOf("Choose Hogwarts moving wallpaper","Choose dock design","Refresh installed apps")
-                  AlertDialog.Builder(this).setTitle("Hogwarts Live • Settings").setItems(choices){_,which->when(which){0->chooseWallpaper();1->chooseDock();2->discoverApps()}}.show()
+
+              private fun launchApp(app:AppTile){
+                  try{startActivity(Intent(app.intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))}
+                  catch(_:Exception){Toast.makeText(this,"Could not open "+app.name,Toast.LENGTH_SHORT).show()}
               }
+
+              private fun switchHdmi(port:Int,label:String){
+                  try{
+                      val manager=getSystemService(TV_INPUT_SERVICE) as TvInputManager
+                      val match=manager.tvInputList.firstOrNull{info->
+                          val id=info.id.uppercase(Locale.ROOT).replace("_","")
+                          val text=try{info.loadLabel(this).toString().uppercase(Locale.ROOT)}catch(_:Exception){""}
+                          info.type==TvInputInfo.TYPE_HDMI && (id.contains("HDMI"+port)||text.contains("HDMI "+port))
+                      }
+                      if(match!=null){
+                          startActivity(Intent(Intent.ACTION_VIEW,TvContract.buildChannelUriForPassthroughInput(match.id)))
+                          return
+                      }
+                  }catch(_:Exception){}
+                  val attempts=listOf(Intent("android.settings.TV_INPUT"),Intent(Settings.ACTION_SETTINGS))
+                  for(intent in attempts)try{startActivity(intent);return}catch(_:Exception){}
+                  Toast.makeText(this,"Open TV input settings to select "+label,Toast.LENGTH_LONG).show()
+              }
+
+              private fun showSettings(){
+                  val options=arrayOf("Wallpaper","Dock themes","TV settings","Refresh apps")
+                  AlertDialog.Builder(this).setTitle("Hogwarts Live • Settings").setItems(options){_,which->
+                      when(which){0->chooseWallpaper();1->chooseDock();2->openTvSettings();3->loadApps()}
+                  }.show()
+              }
+
+              private fun openTvSettings(){
+                  try{startActivity(Intent(Settings.ACTION_SETTINGS))}
+                  catch(_:Exception){Toast.makeText(this,"TV settings are unavailable",Toast.LENGTH_SHORT).show()}
+              }
+
               private fun chooseWallpaper(){
                   val names=arrayOf("Diagon Alley","Great Hall of Hogwarts","Gryffindor Common Room","Hogsmeade","Winter Hogwarts")
-                  AlertDialog.Builder(this).setTitle("Moving wallpaper").setSingleChoiceItems(names,wallpaper){d,n->wallpaper=n;prefs.edit().putInt("wallpaper",n).apply();d.dismiss();playBackground()}.setNegativeButton("Cancel",null).show()
+                  AlertDialog.Builder(this).setTitle("Moving Hogwarts wallpaper").setSingleChoiceItems(names,wallpaper){d,n->
+                      wallpaper=n;prefs.edit().putInt("wallpaper",n).apply();d.dismiss();prepareWallpaper()
+                  }.setNegativeButton("Cancel",null).show()
               }
+
               private fun chooseDock(){
                   val names=arrayOf("Moonlit Castle","Four Houses","Enchanted Study","Hogwarts Express","Patronus")
-                  AlertDialog.Builder(this).setTitle("Dock theme").setSingleChoiceItems(names,theme-1){d,n->theme=n+1;prefs.edit().putInt("dock",theme).apply();dock.setImageBitmap(bitmap(docks[theme-1]));d.dismiss()}.setNegativeButton("Cancel",null).show()
+                  AlertDialog.Builder(this).setTitle("Choose a dock design").setSingleChoiceItems(names,theme-1){d,n->
+                      theme=n+1;prefs.edit().putInt("dock",theme).apply();dock.setImageBitmap(assetBitmap(docks[theme-1]));d.dismiss()
+                  }.setNegativeButton("Cancel",null).show()
               }
-              private fun playBackground(){
+
+              private fun prepareWallpaper(){
+                  stopPlayer()
+                  val name=videos[wallpaper]
+                  Thread{
+                      try{
+                          val target=File(cacheDir,name)
+                          if(!target.exists()||target.length()==0L){
+                              assets.open("hogwarts/"+name).use{input->target.outputStream().use{out->input.copyTo(out)}}
+                          }
+                          runOnUiThread{cachedVideo=target;if(resumed&&video.isAvailable)video.surfaceTexture?.let{startPlayer(it,target)}}
+                      }catch(_:Exception){runOnUiThread{Toast.makeText(this,"Could not load "+name,Toast.LENGTH_LONG).show()}}
+                  }.start()
+              }
+
+              private fun startPlayer(st:SurfaceTexture,file:File){
+                  if(!resumed||!file.exists())return
                   stopPlayer()
                   try{
-                      val file=File(cacheDir,videos[wallpaper])
-                      assets.open("hogwarts/"+videos[wallpaper]).use{input->file.outputStream().use{input.copyTo(it)}}
-                      video.surfaceTextureListener=object:TextureView.SurfaceTextureListener{
-                          override fun onSurfaceTextureAvailable(st:android.graphics.SurfaceTexture,w:Int,h:Int){startPlayer(st,file)}
-                          override fun onSurfaceTextureSizeChanged(st:android.graphics.SurfaceTexture,w:Int,h:Int){}
-                          override fun onSurfaceTextureDestroyed(st:android.graphics.SurfaceTexture):Boolean{stopPlayer();return true}
-                          override fun onSurfaceTextureUpdated(st:android.graphics.SurfaceTexture){}
-                      }
-                      if(video.isAvailable)video.surfaceTexture?.let{startPlayer(it,file)}
-                  }catch(_:Exception){}
-              }
-              private fun startPlayer(st:android.graphics.SurfaceTexture,file:File){
-                  try{
-                      stopPlayer()
-                      val s=Surface(st);surface=s
+                      val s=Surface(st);playerSurface=s
                       val mp=MediaPlayer()
                       mp.setDataSource(file.absolutePath);mp.setSurface(s);mp.isLooping=true;mp.setVolume(0f,0f)
-                      mp.setOnPreparedListener{it.start()};mp.setOnErrorListener{_,_,_->true};mp.prepareAsync();player=mp
-                  }catch(_:Exception){}
+                      mp.setOnVideoSizeChangedListener{_,w,h->videoWidth=w;videoHeight=h;applyVideoTransform(video.width,video.height)}
+                      mp.setOnPreparedListener{if(resumed)it.start()else it.release()}
+                      mp.setOnErrorListener{_,_,_->runOnUiThread{Toast.makeText(this,"Wallpaper playback failed. Choose another Hogwarts scene in Settings.",Toast.LENGTH_LONG).show()};true}
+                      player=mp;mp.prepareAsync()
+                  }catch(_:Exception){stopPlayer()}
               }
-              private fun stopPlayer(){try{player?.stop()}catch(_:Exception){};player?.release();player=null;surface?.release();surface=null}
-              override fun onResume(){super.onResume();WindowInsetsControllerCompat(window,window.decorView).apply{hide(WindowInsetsCompat.Type.systemBars());systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE};if(player==null)playBackground()}
-              override fun onPause(){stopPlayer();super.onPause()}
+
+              private fun applyVideoTransform(viewW:Int,viewH:Int){
+                  if(viewW<=0||viewH<=0||videoWidth<=0||videoHeight<=0)return
+                  val viewRatio=viewW.toFloat()/viewH
+                  val videoRatio=videoWidth.toFloat()/videoHeight
+                  val matrix=Matrix()
+                  val sx=if(videoRatio>viewRatio)videoRatio/viewRatio else 1f
+                  val sy=if(videoRatio<viewRatio)viewRatio/videoRatio else 1f
+                  matrix.setScale(sx,sy,viewW/2f,viewH/2f)
+                  video.setTransform(matrix)
+              }
+
+              private fun stopPlayer(){
+                  try{player?.setOnPreparedListener(null);player?.stop()}catch(_:Exception){}
+                  try{player?.release()}catch(_:Exception){}
+                  player=null
+                  try{playerSurface?.release()}catch(_:Exception){}
+                  playerSurface=null
+              }
+
+              override fun onResume(){
+                  super.onResume();resumed=true
+                  WindowInsetsControllerCompat(window,window.decorView).apply{hide(WindowInsetsCompat.Type.systemBars());systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}
+                  if(cachedVideo==null||cachedVideo?.exists()!=true)prepareWallpaper()
+                  else if(video.isAvailable)video.surfaceTexture?.let{startPlayer(it,cachedVideo!!)}
+                  loadApps()
+              }
+
+              override fun onPause(){resumed=false;stopPlayer();super.onPause()}
+              override fun onDestroy(){handler.removeCallbacksAndMessages(null);stopPlayer();super.onDestroy()}
+
               override fun dispatchKeyEvent(e:KeyEvent):Boolean{
                   if(e.action==KeyEvent.ACTION_DOWN){
                       when(e.keyCode){
-                          KeyEvent.KEYCODE_MENU,KeyEvent.KEYCODE_SETTINGS->{settings();return true}
-                          KeyEvent.KEYCODE_DPAD_UP->{if(focusIndex>=4)settings();return true}
-                          KeyEvent.KEYCODE_DPAD_LEFT->{if(focusIndex==0&&page>0){page--;drawTiles();return true}}
-                          KeyEvent.KEYCODE_DPAD_RIGHT->{if(focusIndex==7&&apps.size>(page+1)*4){page++;drawTiles();return true}}
+                          KeyEvent.KEYCODE_MENU,KeyEvent.KEYCODE_SETTINGS->{showSettings();return true}
+                          KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT->{
+                              val delta=if(e.keyCode==KeyEvent.KEYCODE_DPAD_LEFT)-1 else 1
+                              if(moving){
+                                  val from=focusIndex-4
+                                  val to=(from+delta).coerceIn(0,apps.size-1)
+                                  if(from in apps.indices&&to in apps.indices){val item=apps.removeAt(from);apps.add(to,item);page=to/4;updateTiles();focusIndex=4+(to%4);focusTile(focusIndex)}
+                                  return true
+                              }
+                              val next=focusIndex+delta
+                              if(next in 0..7&&tiles[next].visibility==View.VISIBLE){focusTile(next);return true}
+                              if(delta>0&&focusIndex>=4&&page<maxPage()){page++;updateTiles();focusIndex=4;focusTile(4);return true}
+                              if(delta<0&&focusIndex==4&&page>0){page--;updateTiles();focusIndex=7;focusTile(7);return true}
+                          }
+                          KeyEvent.KEYCODE_DPAD_UP->{if(page<maxPage()){page++;updateTiles();focusIndex=4;focusTile(4)};return true}
+                          KeyEvent.KEYCODE_DPAD_DOWN->{if(page>0){page--;updateTiles();focusIndex=4;focusTile(4)};return true}
+                          KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER->{
+                              if(e.repeatCount>=2&&!moving){moving=true;setOwlFrame(5);Toast.makeText(this,"Move mode: use left/right, OK to finish",Toast.LENGTH_SHORT).show();return true}
+                          }
                       }
+                  }
+                  if(e.action==KeyEvent.ACTION_UP&&(e.keyCode==KeyEvent.KEYCODE_DPAD_CENTER||e.keyCode==KeyEvent.KEYCODE_ENTER)&&moving){
+                      moving=false;prefs.edit().putString("order",apps.joinToString("\n"){it.pkg}).apply();setOwlFrame(0);return true
                   }
                   return super.dispatchKeyEvent(e)
               }
           }
-          
           KOTLIN
           # Use the original Owl Friend picture as the Android launcher icon.
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
@@ -383,6 +569,38 @@ jobs:
           if [ -x gradlew ]; then ./gradlew assembleDebug --stacktrace
           else gradle assembleDebug --stacktrace
           fi
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          python3 - "$APK" <<'PY'
+          import sys, zipfile
+          apk=sys.argv[1]
+          required=[
+            "assets/hogwarts/diagon-alley.mp4",
+            "assets/hogwarts/great-hall-hogwarts.mp4",
+            "assets/hogwarts/gryffindor-common-room.mp4",
+            "assets/hogwarts/hogsmate.mp4",
+            "assets/hogwarts/winter-hogwarts.mp4",
+            "assets/hogwarts/hogwarts_dock_1_moonlit_castle.png",
+            "assets/hogwarts/hogwarts_dock_2_four_houses(1).png",
+            "assets/hogwarts/hogwarts_dock_3_enchanted_study(1).png",
+            "assets/hogwarts/hogwarts_dock_4_hogwarts_express(1).png",
+            "assets/hogwarts/hogwarts_dock_5_patronus(1).png",
+            "assets/hogwarts/ps5-wizarding-dock-icon.jpg",
+            "assets/hogwarts/switch-wizarding-dock-icon.jpg",
+            "assets/hogwarts/hdmi-3-wizarding-dock-icon.jpg",
+            "assets/hogwarts/settings-wizarding-dock-icon(1).jpg",
+            "assets/hogwarts/owl friend 2.png",
+            "res/drawable-nodpi/hogwarts_owl.png",
+          ]
+          with zipfile.ZipFile(apk) as z:
+            names=set(z.namelist())
+            missing=[x for x in required if x not in names]
+            if missing: raise SystemExit("APK missing required Hogwarts assets: "+", ".join(missing))
+            for x in required:
+              info=z.getinfo(x)
+              if info.file_size<100: raise SystemExit("Empty asset in APK: "+x)
+            print("APK asset audit passed:",len(required),"required Hogwarts resources present.")
+          PY
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
