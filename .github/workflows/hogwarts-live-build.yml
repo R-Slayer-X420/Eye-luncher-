@@ -260,7 +260,7 @@ jobs:
           import re
           s=re.sub(r'android:icon="[^"]+"', 'android:icon="@drawable/hogwarts_owl"', s)
           s=re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@drawable/hogwarts_owl"', s)
-          app=re.search(r'<application\\b[^>]*>', s, re.S)
+          app=re.search(r'<application\b[^>]*>', s, re.S)
           if not app: raise SystemExit("AndroidManifest has no application element")
           tag=app.group(0)
           if 'android:icon=' not in tag: tag=tag[:-1]+' android:icon="@drawable/hogwarts_owl">'
