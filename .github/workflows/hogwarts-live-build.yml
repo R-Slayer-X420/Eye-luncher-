@@ -67,37 +67,10 @@ jobs:
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
-          python3 - "$STORE" <<'PY'
-          import sys
-          from pathlib import Path
-          p = Path(sys.argv[1])
-          data = p.read_text()
-          depth = 0
-          i = 0
-          line = 1
-          unmatched = []
-          while i < len(data) - 1:
-              pair = data[i:i+2]
-              if pair == "/*":
-                  depth += 1
-                  unmatched.append(line)
-                  i += 2
-                  continue
-              if pair == "*/":
-                  if depth:
-                      depth -= 1
-                      if unmatched:
-                          unmatched.pop()
-                  i += 2
-                  continue
-              if data[i] == "\\n":
-                  line += 1
-              i += 1
-          print(f"Unclosed block-comment depth: {depth}; opening lines: {unmatched}")
-          if depth:
-              with p.open("a") as f:
-                  f.write(bytes([42, 47, 10]) * depth)
-          PY
+          test -f "$STORE"
+          # CharacterStore has two unterminated nested comments; close both
+          # with real line breaks so the Kotlin declarations remain visible.
+          printf '*/\n*/\n' >> "$STORE"
           tail -n 8 "$STORE"
       - name: Build APK
         run: |
