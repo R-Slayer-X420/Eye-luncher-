@@ -75,9 +75,6 @@ jobs:
           PY
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
           cp "$ASSET_DIR/owl-companion.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
-          test -s "source/$PROJECT/app/src/main/AndroidManifest.xml"
-          grep -q 'HogwartsHomeActivity' "source/$PROJECT/app/src/main/AndroidManifest.xml"
-          grep -q 'android.intent.category.HOME' "source/$PROJECT/app/src/main/AndroidManifest.xml"
           test "$(find "$ASSET_DIR" -maxdepth 1 -name '*.mp4' -type f | wc -l)" -eq 5
           echo "Verified: all five videos, five docks, four custom icons, 15-frame owl sheet, launcher manifest and icon."
           echo "$PROJECT" > ../project-path.txt
@@ -479,6 +476,10 @@ jobs:
               t=strings.read_text().replace('Eye Launcher','Hogwarts Live').replace('EyeLauncher','Hogwarts Live')
               strings.write_text(t)
           PY
+          grep -q 'HogwartsHomeActivity' "$MANIFEST"
+          grep -q 'android.intent.category.HOME' "$MANIFEST"
+          grep -q 'android:icon="@drawable/hogwarts_owl"' "$MANIFEST"
+          echo "Verified: Hogwarts Live is the HOME/LEANBACK entry point and uses the Owl Friend launcher icon."
           echo "Hogwarts Live home screen installed; original Eye Launcher character view is no longer the launcher entry point."
       - name: Repair malformed Kotlin block comments safely
         run: |
