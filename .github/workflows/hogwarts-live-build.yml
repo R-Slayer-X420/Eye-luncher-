@@ -68,10 +68,10 @@ jobs:
           ASSET_DIR="$PROJECT/app/src/main/assets/hogwarts"
           mkdir -p "$ASSET_DIR"
           # Keep the original wallpapers, dock art, and companion source assets together.
-          find ../hogwarts-assets -maxdepth 1 -type f \\( \
+          find ../hogwarts-assets -maxdepth 1 -type f \( \
             -iname '*.mp4' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \\
             -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.json' \\
-          \\) -exec cp -n {} "$ASSET_DIR/" \\;
+          \) -exec cp -n {} "$ASSET_DIR/" \;
           # Include the supplied owl packs as unpacked assets so model/animation files
           # are available to the app without shipping an opaque nested ZIP.
           mkdir -p "$ASSET_DIR/owl-buddy" "$ASSET_DIR/owl-3d"
@@ -82,7 +82,7 @@ jobs:
             unzip -oq ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip -d "$ASSET_DIR/owl-3d"
           fi
           echo "=== Included Hogwarts asset summary ==="
-          find "$ASSET_DIR" -type f -printf '%P (%s bytes)\\n' | sort
+          find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
       - name: Build APK
