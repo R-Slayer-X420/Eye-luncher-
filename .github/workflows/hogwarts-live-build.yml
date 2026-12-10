@@ -1,4 +1,4 @@
-name: Build Hogwarts Live APK
+name: Build Hogwarts Live APK # fresh asset-integration inspection
 on:
   workflow_dispatch:
   push:
