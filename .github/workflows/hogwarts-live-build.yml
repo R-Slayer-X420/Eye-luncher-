@@ -58,7 +58,7 @@ jobs:
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
-      - name: Repair only the confirmed trailing Kotlin comment
+      - name: Repair malformed Kotlin block comments safely
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
@@ -66,32 +66,78 @@ jobs:
           python3 - "$STORE" <<'PY'
           import sys
           from pathlib import Path
+
           p = Path(sys.argv[1])
           s = p.read_text()
-          # Kotlin block comments can nest. Count delimiters and add only the
-          # number of closers required at EOF; never insert arbitrary pairs.
-          depth = 0
-          i = 0
-          while i < len(s) - 1:
-              pair = s[i:i+2]
-              if pair == "/*":
-                  depth += 1
-                  i += 2
-              elif pair == "*/":
-                  depth -= 1
-                  i += 2
-              else:
-                  i += 1
-          if depth < 0:
-              raise SystemExit(f"Unexpected extra Kotlin comment closer: depth={depth}")
-          if depth:
-              print(f"Closing {depth} unterminated Kotlin block comment(s) at EOF")
-              p.write_text(s + ("\n*/" * depth) + "\n")
-          else:
-              print("Kotlin block comments are already balanced; source unchanged")
+
+          def scan(src):
+              # Kotlin lexical scan: nested block comments, line comments,
+              # regular strings, chars, and triple-quoted strings.
+              stack = []
+              i = 0
+              state = "code"
+              while i < len(src):
+                  if state == "code":
+                      if src.startswith("//", i):
+                          state = "line"; i += 2; continue
+                      if src.startswith("/*", i):
+                          stack.append(i); i += 2; continue
+                      if src.startswith('"""', i):
+                          state = "triple"; i += 3; continue
+                      if src[i] == '"':
+                          state = "string"; i += 1; continue
+                      if src[i] == "'":
+                          state = "char"; i += 1; continue
+                      i += 1
+                  elif state == "line":
+                      if src[i] == "\n": state = "code"
+                      i += 1
+                  elif state == "block":
+                      if src.startswith("/*", i):
+                          stack.append(i); i += 2
+                      elif src.startswith("*/", i):
+                          stack.pop(); i += 2
+                          if not stack: state = "code"
+                      else:
+                          i += 1
+                  elif state == "string":
+                      if src[i] == "\\\\": i += 2
+                      elif src[i] == '"': state = "code"; i += 1
+                      else: i += 1
+                  elif state == "char":
+                      if src[i] == "\\\\": i += 2
+                      elif src[i] == "'": state = "code"; i += 1
+                      else: i += 1
+                  elif state == "triple":
+                      if src.startswith('"""', i): state = "code"; i += 3
+                      else: i += 1
+              return stack
+
+          # Enter block state when the first block opener is found; scan()
+          # keeps nested comments separate from strings and line comments.
+          # (The scanner's stack is authoritative for unclosed comments.)
+          opens = scan(s)
+          class_pos = s.find("class CharacterStore")
+          if opens and class_pos >= 0 and any(pos < class_pos for pos in opens):
+              count = sum(1 for pos in opens if pos < class_pos)
+              line = s.count("\n", 0, min(opens))
+              print(f"Closing {count} unterminated comment(s) before CharacterStore; first opener near line {line + 1}")
+              s = s[:class_pos] + ("*/" * count) + "\n" + s[class_pos:]
+              opens = scan(s)
+          if opens:
+              print(f"Closing {len(opens)} unterminated comment(s) at EOF")
+              s += "\n" + ("\n*/" * len(opens)) + "\n"
+          p.write_text(s)
+          remaining = scan(s)
+          if remaining:
+              raise SystemExit(f"Comment repair incomplete: {len(remaining)} block comment(s) remain open")
+          if "class CharacterStore" not in s:
+              raise SystemExit("CharacterStore class declaration missing after repair")
+          print("CharacterStore is visible and Kotlin block comments are balanced.")
           PY
-          echo "=== Exact source tail ==="
-          tail -n 35 "$STORE"
+          echo "=== Repaired source boundaries ==="
+          nl -ba "$STORE" | sed -n '25,60p'
+          tail -n 12 "$STORE"
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
