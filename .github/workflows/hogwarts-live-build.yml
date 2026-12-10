@@ -198,7 +198,7 @@ jobs:
                   root.addView(date,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.END).apply{rightMargin=dp(48f);topMargin=dp(42f)})
                   pageLabel=TextView(this).apply{textSize=12f;letterSpacing=.12f;setTextColor(0xFFFFE8BD.toInt());setShadowLayer(4f,0f,1f,Color.BLACK);visibility=View.GONE}
                   root.addView(pageLabel,FrameLayout.LayoutParams(-2,-2,Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply{topMargin=dp(42f)})
-                  dock=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_XY;setImageBitmap(assetBitmap(docks[theme-1]));contentDescription="Hogwarts dock theme"}
+                  dock=ImageView(this).apply{scaleType=ImageView.ScaleType.FIT_XY;contentDescription="Hogwarts dock theme"}
                   root.addView(dock,FrameLayout.LayoutParams(-1,dp(126f),Gravity.BOTTOM).apply{bottomMargin=dp(5f)})
                   for(i in 0 until 8){
                       val tile=FrameLayout(this).apply{isFocusable=true;isFocusableInTouchMode=true;isClickable=true;clipChildren=false}
@@ -279,7 +279,7 @@ jobs:
               private fun maxPage()=if(apps.isEmpty())0 else (apps.size-1)/4
               private fun updateTiles(){
                   if(!::dock.isInitialized)return
-                  dock.setImageBitmap(assetBitmap(docks[theme-1]))
+                  applyDockLayout()
                   for(i in 0 until 8){
                       if(i<4){
                           icons[i].setImageBitmap(assetBitmap(pinIcons[i]))
@@ -294,6 +294,21 @@ jobs:
                   }
                   pageLabel.text=if(maxPage()>0)"APPS  "+(page+1)+" / "+(maxPage()+1) else ""
                   pageLabel.visibility=if(maxPage()>0)View.VISIBLE else View.GONE
+              }
+
+              private fun applyDockLayout(){
+                  val art=assetBitmap(docks[theme-1])?:return
+                  dock.setImageBitmap(art)
+                  val density=resources.displayMetrics.density
+                  val heightDp=(resources.displayMetrics.widthPixels.toFloat()*art.height/art.width/density).toInt().coerceIn(dp(108f),dp(170f))
+                  val dockParams=dock.layoutParams as FrameLayout.LayoutParams
+                  dockParams.height=heightDp
+                  dock.layoutParams=dockParams
+                  for(tile in tiles){
+                      val lp=tile.layoutParams as FrameLayout.LayoutParams
+                      lp.bottomMargin=dp(5f)+heightDp/2-dp(47f)
+                      tile.layoutParams=lp
+                  }
               }
 
               private fun focusTile(index:Int){
