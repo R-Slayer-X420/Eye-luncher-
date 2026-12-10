@@ -75,7 +75,11 @@ jobs:
           PY
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
           cp "$ASSET_DIR/owl-companion.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
-          echo "Verified: 5 moving wallpapers, 5 dock designs, 4 custom dock icons, and cropped Owl Friend."
+          test -s "source/$PROJECT/app/src/main/AndroidManifest.xml"
+          grep -q 'HogwartsHomeActivity' "source/$PROJECT/app/src/main/AndroidManifest.xml"
+          grep -q 'android.intent.category.HOME' "source/$PROJECT/app/src/main/AndroidManifest.xml"
+          test "$(find "$ASSET_DIR" -maxdepth 1 -name '*.mp4' -type f | wc -l)" -eq 5
+          echo "Verified: all five videos, five docks, four custom icons, 15-frame owl sheet, launcher manifest and icon."
           echo "$PROJECT" > ../project-path.txt
       - name: Replace placeholder home screen with Hogwarts Live
         run: |
@@ -134,8 +138,8 @@ jobs:
               private var player:MediaPlayer?=null
               private var playerSurface:Surface?=null
               private var cachedVideo:File?=null
-              private var wallpaper=prefs.getInt("wallpaper",0).coerceIn(0,4)
-              private var theme=prefs.getInt("dock",1).coerceIn(1,5)
+              private var wallpaper=0
+              private var theme=1
               private var page=0
               private var focusIndex=0
               private var moving=false
@@ -151,12 +155,13 @@ jobs:
                   super.onCreate(state)
                   WindowCompat.setDecorFitsSystemWindows(window,false)
                   window.decorView.keepScreenOn=true
+                  wallpaper=prefs.getInt("wallpaper",0).coerceIn(0,4)
+                  theme=prefs.getInt("dock",1).coerceIn(1,5)
                   loadOwlFrames()
                   buildHome()
                   loadApps()
                   updateHud()
                   handler.post(object:Runnable{override fun run(){updateHud();handler.postDelayed(this,15000)}})
-                  prepareWallpaper()
                   owl.post{
                       owl.translationY=-heightPixels().toFloat()*.55f
                       owl.alpha=0f
@@ -245,7 +250,6 @@ jobs:
                   lp.topMargin=(p[1]-dp(100f)).coerceAtLeast(dp(8f))
                   owl.layoutParams=lp
                   owl.animate().alpha(1f).setDuration(160).start()
-                  handler.removeCallbacksAndMessages("owl-return")
                   handler.postDelayed({if(!moving)setOwlFrame(0)},650)
               }
 
@@ -428,7 +432,7 @@ jobs:
                           KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT->{
                               val delta=if(e.keyCode==KeyEvent.KEYCODE_DPAD_LEFT)-1 else 1
                               if(moving){
-                                  val from=focusIndex-4
+                                  val from=page*4+focusIndex-4
                                   val to=(from+delta).coerceIn(0,apps.size-1)
                                   if(from in apps.indices&&to in apps.indices){val item=apps.removeAt(from);apps.add(to,item);page=to/4;updateTiles();focusIndex=4+(to%4);focusTile(focusIndex)}
                                   return true
@@ -441,13 +445,12 @@ jobs:
                           KeyEvent.KEYCODE_DPAD_UP->{if(page<maxPage()){page++;updateTiles();focusIndex=4;focusTile(4)};return true}
                           KeyEvent.KEYCODE_DPAD_DOWN->{if(page>0){page--;updateTiles();focusIndex=4;focusTile(4)};return true}
                           KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER->{
-                              if(e.repeatCount>=2&&!moving){moving=true;setOwlFrame(5);Toast.makeText(this,"Move mode: use left/right, OK to finish",Toast.LENGTH_SHORT).show();return true}
+                              if(moving){moving=false;prefs.edit().putString("order",apps.joinToString("\n"){it.pkg}).apply();setOwlFrame(0);return true}
+                              if(e.repeatCount>=2){moving=true;setOwlFrame(5);Toast.makeText(this,"Move mode: use left/right, OK to finish",Toast.LENGTH_SHORT).show();return true}
                           }
                       }
                   }
-                  if(e.action==KeyEvent.ACTION_UP&&(e.keyCode==KeyEvent.KEYCODE_DPAD_CENTER||e.keyCode==KeyEvent.KEYCODE_ENTER)&&moving){
-                      moving=false;prefs.edit().putString("order",apps.joinToString("\n"){it.pkg}).apply();setOwlFrame(0);return true
-                  }
+                  if(e.action==KeyEvent.ACTION_UP&&moving&&(e.keyCode==KeyEvent.KEYCODE_DPAD_CENTER||e.keyCode==KeyEvent.KEYCODE_ENTER))return true
                   return super.dispatchKeyEvent(e)
               }
           }
