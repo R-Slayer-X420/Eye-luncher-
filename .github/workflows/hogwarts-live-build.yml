@@ -56,7 +56,25 @@ jobs:
             unzip -oq ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip -d "$ASSET_DIR/owl-3d"
           fi
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
-          test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
+          test "$(find "$ASSET_DIR" -maxdepth 1 -type f -name '*.mp4' | wc -l)" -ge 5 || { echo "Missing Hogwarts live wallpapers"; exit 1; }
+          for f in "diagon-alley.mp4" "great-hall-hogwarts.mp4" "gryffindor-common-room.mp4" "hogsmate.mp4" "winter-hogwarts.mp4" "hogwarts_dock_1_moonlit_castle.png" "hogwarts_dock_2_four_houses(1).png" "hogwarts_dock_3_enchanted_study(1).png" "hogwarts_dock_4_hogwarts_express(1).png" "hogwarts_dock_5_patronus(1).png" "settings-wizarding-dock-icon(1).jpg" "ps5-wizarding-dock-icon.jpg" "switch-wizarding-dock-icon.jpg" "hdmi-3-wizarding-dock-icon.jpg" "owl friend 2.png"; do
+            test -s "$ASSET_DIR/$f" || { echo "Required Hogwarts asset missing: $f"; exit 1; }
+          done
+          python3 -m venv "$RUNNER_TEMP/asset-venv"
+          "$RUNNER_TEMP/asset-venv/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/asset-venv/bin/python" - "$ASSET_DIR/owl friend 2.png" "$ASSET_DIR/owl-companion.png" <<'PY'
+          from PIL import Image
+          import sys
+          src, dst = sys.argv[1], sys.argv[2]
+          im = Image.open(src).convert("RGBA")
+          w, h = im.size
+          # First top-left pose: a complete owl with hat and scarf, not the full sprite sheet.
+          im.crop((0, 0, round(w * 0.21), round(h * 0.35))).save(dst)
+          print("Created single-pose Owl Friend image:", Image.open(dst).size)
+          PY
+          mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
+          cp "$ASSET_DIR/owl-companion.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
+          echo "Verified: 5 moving wallpapers, 5 dock designs, 4 custom dock icons, and cropped Owl Friend."
           echo "$PROJECT" > ../project-path.txt
       - name: Replace placeholder home screen with Hogwarts Live
         run: |
@@ -140,7 +158,7 @@ jobs:
                   root.isFocusableInTouchMode=true
                   root.requestFocus()
               }
-              private fun owlSprite():Bitmap? = bitmap("owl friend 2.png")
+              private fun owlSprite():Bitmap? = bitmap("owl-companion.png")
           
               private fun discoverApps(){
                   Thread{
@@ -232,7 +250,7 @@ jobs:
                   }catch(_:Exception){}
               }
               private fun stopPlayer(){try{player?.stop()}catch(_:Exception){};player?.release();player=null;surface?.release();surface=null}
-              override fun onResume(){super.onResume();WindowInsetsControllerCompat(window,window.decorView).apply{hide(WindowInsetsCompat.Type.systemBars());systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE}}
+              override fun onResume(){super.onResume();WindowInsetsControllerCompat(window,window.decorView).apply{hide(WindowInsetsCompat.Type.systemBars());systemBarsBehavior=WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE};if(player==null)playBackground()}
               override fun onPause(){stopPlayer();super.onPause()}
               override fun dispatchKeyEvent(e:KeyEvent):Boolean{
                   if(e.action==KeyEvent.ACTION_DOWN){
@@ -250,7 +268,7 @@ jobs:
           KOTLIN
           # Use the original Owl Friend picture as the Android launcher icon.
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
-          cp "hogwarts-assets/owl friend 2.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
+          cp "source/$PROJECT/app/src/main/assets/hogwarts/owl-companion.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
           MANIFEST="source/$PROJECT/app/src/main/AndroidManifest.xml"
           python3 - "$MANIFEST" <<'PY'
           from pathlib import Path
