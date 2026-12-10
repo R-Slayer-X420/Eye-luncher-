@@ -69,37 +69,27 @@ jobs:
 
           p = Path(sys.argv[1])
           s = p.read_text()
-
           def scan(src):
-              # Kotlin lexical scan: nested block comments, line comments,
-              # regular strings, chars, and triple-quoted strings.
               stack = []
               i = 0
               state = "code"
               while i < len(src):
                   if state == "code":
-                      if src.startswith("//", i):
-                          state = "line"; i += 2; continue
-                      if src.startswith("/*", i):
-                          stack.append(i); i += 2; continue
-                      if src.startswith('"""', i):
-                          state = "triple"; i += 3; continue
-                      if src[i] == '"':
-                          state = "string"; i += 1; continue
-                      if src[i] == "'":
-                          state = "char"; i += 1; continue
-                      i += 1
+                      if src.startswith("//", i): state = "line"; i += 2
+                      elif src.startswith("/*", i): stack.append(i); state = "block"; i += 2
+                      elif src.startswith('"""', i): state = "triple"; i += 3
+                      elif src[i] == '"': state = "string"; i += 1
+                      elif src[i] == "'": state = "char"; i += 1
+                      else: i += 1
                   elif state == "line":
                       if src[i] == "\n": state = "code"
                       i += 1
                   elif state == "block":
-                      if src.startswith("/*", i):
-                          stack.append(i); i += 2
+                      if src.startswith("/*", i): stack.append(i); i += 2
                       elif src.startswith("*/", i):
                           stack.pop(); i += 2
                           if not stack: state = "code"
-                      else:
-                          i += 1
+                      else: i += 1
                   elif state == "string":
                       if src[i] == "\\\\": i += 2
                       elif src[i] == '"': state = "code"; i += 1
@@ -113,26 +103,19 @@ jobs:
                       else: i += 1
               return stack
 
-          # Enter block state when the first block opener is found; scan()
-          # keeps nested comments separate from strings and line comments.
-          # (The scanner's stack is authoritative for unclosed comments.)
           opens = scan(s)
           class_pos = s.find("class CharacterStore")
-          if opens and class_pos >= 0 and any(pos < class_pos for pos in opens):
-              count = sum(1 for pos in opens if pos < class_pos)
-              line = s.count("\n", 0, min(opens))
-              print(f"Closing {count} unterminated comment(s) before CharacterStore; first opener near line {line + 1}")
-              s = s[:class_pos] + ("*/" * count) + "\n" + s[class_pos:]
+          before_class = [pos for pos in opens if class_pos >= 0 and pos < class_pos]
+          if before_class:
+              print(f"Closing {len(before_class)} unterminated comment(s) before CharacterStore")
+              s = s[:class_pos] + ("*/" * len(before_class)) + "\n" + s[class_pos:]
               opens = scan(s)
           if opens:
               print(f"Closing {len(opens)} unterminated comment(s) at EOF")
               s += "\n" + ("\n*/" * len(opens)) + "\n"
+          if scan(s): raise SystemExit("Comment repair incomplete")
+          if "class CharacterStore" not in s: raise SystemExit("CharacterStore class declaration missing")
           p.write_text(s)
-          remaining = scan(s)
-          if remaining:
-              raise SystemExit(f"Comment repair incomplete: {len(remaining)} block comment(s) remain open")
-          if "class CharacterStore" not in s:
-              raise SystemExit("CharacterStore class declaration missing after repair")
           print("CharacterStore is visible and Kotlin block comments are balanced.")
           PY
           echo "=== Repaired source boundaries ==="
