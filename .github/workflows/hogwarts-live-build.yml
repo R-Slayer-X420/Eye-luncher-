@@ -49,13 +49,13 @@ jobs:
           s = p.read_text(encoding="utf-8")
           # Count Kotlin's nestable block-comment delimiters in source order.
           depth = 0
-          for token in re.finditer(r"/\\*|\\*/", s):
+          for token in re.finditer(r"/\*|\*/", s):
               depth += 1 if token.group() == "/*" else -1
               if depth < 0:
                   raise SystemExit(f"Unexpected closing comment at byte {token.start()}")
           print(f"CharacterStore block-comment depth before repair: {depth}")
           if depth:
-              p.write_text(s + ("*/\\n" * depth), encoding="utf-8")
+              p.write_text(s + ("*/\n" * depth), encoding="utf-8")
               print(f"Appended exactly {depth} missing closing delimiter(s)")
           else:
               print("No comment repair needed")
