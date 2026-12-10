@@ -68,11 +68,16 @@ jobs:
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
           test -f "$STORE" || { echo "CharacterStore.kt not found"; exit 1; }
-          # The supplied source has an unterminated block comment at line 172.
-          # Close it at EOF so the declarations below it are compiled as Kotlin again.
-          printf '\n*/\n' >> "$STORE"
-          echo "Applied missing block-comment terminator to CharacterStore.kt"
-          tail -n 24 "$STORE"
+          echo "=== CharacterStore source lines 145-190 before repair ==="
+          nl -ba "$STORE" | sed -n '145,190p'
+          echo "=== Comment token counts ==="
+          grep -o '/\\*' "$STORE" | wc -l
+          grep -o '\\*/' "$STORE" | wc -l
+          # The malformed file has an unterminated nested comment. Add enough
+          # closing delimiters at EOF to close all open Kotlin block comments.
+          for n in $(seq 1 12); do printf '*/\\n' >> "$STORE"; done
+          echo "=== CharacterStore source ending after repair ==="
+          tail -n 30 "$STORE"
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
