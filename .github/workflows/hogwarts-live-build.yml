@@ -42,32 +42,7 @@ jobs:
           PROJECT="$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)"
           test -n "$PROJECT" || { echo "Android source project missing"; exit 1; }
           echo "Android project: $PROJECT"
-          # Repair only genuinely unclosed nested Kotlin block comments.
-          CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
-          if [ -n "$CHARACTER_STORE" ]; then
-            python3 - "$CHARACTER_STORE" <<'PY'
-          import pathlib, re, sys
-          p = pathlib.Path(sys.argv[1])
-          s = p.read_text(encoding="utf-8")
-          # Count Kotlin's nestable block-comment delimiters in source order.
-          depth = 0
-          for token in re.finditer(r"/\*|\*/", s):
-              depth += 1 if token.group() == "/*" else -1
-              if depth < 0:
-                  raise SystemExit(f"Unexpected closing comment at byte {token.start()}")
-          print(f"CharacterStore block-comment depth before repair: {depth}")
-          if depth:
-              p.write_text(s + ("*/\n" * depth), encoding="utf-8")
-              print(f"Appended exactly {depth} missing closing delimiter(s)")
-          else:
-              print("No comment repair needed")
-          PY
-          else
-            echo "CharacterStore.kt not found; skipping optional owl store repair"
-          fi
-          echo "=== CharacterStore.kt source diagnostic ==="
-          CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
-          if [ -n "$CHARACTER_STORE" ]; then nl -ba "$CHARACTER_STORE" | head -n 260; else echo "CharacterStore.kt missing"; fi
+          # Preserve the Android project source exactly as supplied.
           ASSET_DIR="$PROJECT/app/src/main/assets/hogwarts"
           mkdir -p "$ASSET_DIR"
           # Keep the original wallpapers, dock art, and companion source assets together.
