@@ -40,10 +40,19 @@ jobs:
           find "$PROJECT" -maxdepth 5 -type f | sort | head -250
           echo "=== Kotlin/Java entry points ==="
           find "$PROJECT/app/src/main" -type f \( -name "*.kt" -o -name "*.java" -o -name "*.xml" \) -print | sort
-          # Repair the dangling block-comment terminator in the bundled owl companion store source.
+          # Repair the malformed trailing block comment in the bundled owl companion store.
           CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
           if [ -n "$CHARACTER_STORE" ]; then
-            printf "\n*/\n" >> "$CHARACTER_STORE"
+            echo "Repairing: $CHARACTER_STORE"
+            echo "=== CharacterStore tail before repair ==="
+            tail -35 "$CHARACTER_STORE"
+            # Kotlin block comments can nest; add enough closing delimiters to close
+            # any accidentally unclosed nested comment at the end of this source file.
+            for n in $(seq 1 16); do printf '*/\n' >> "$CHARACTER_STORE"; done
+            echo "=== CharacterStore tail after repair ==="
+            tail -20 "$CHARACTER_STORE"
+          else
+            echo "CharacterStore.kt not found; skipping optional owl store repair"
           fi
           mkdir -p "$PROJECT/app/src/main/assets/hogwarts"
           cp ../hogwarts-assets/*.mp4 "$PROJECT/app/src/main/assets/hogwarts/" || true
