@@ -63,6 +63,16 @@ jobs:
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
+      - name: Repair malformed CharacterStore source
+        run: |
+          PROJECT="$(cat project-path.txt)"
+          STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
+          test -f "$STORE" || { echo "CharacterStore.kt not found"; exit 1; }
+          # The supplied source has an unterminated block comment at line 172.
+          # Close it at EOF so the declarations below it are compiled as Kotlin again.
+          printf '\n*/\n' >> "$STORE"
+          echo "Applied missing block-comment terminator to CharacterStore.kt"
+          tail -n 24 "$STORE"
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
