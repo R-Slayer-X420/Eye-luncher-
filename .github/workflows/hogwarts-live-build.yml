@@ -65,6 +65,9 @@ jobs:
           else
             echo "CharacterStore.kt not found; skipping optional owl store repair"
           fi
+          echo "=== CharacterStore.kt source diagnostic ==="
+          CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
+          if [ -n "$CHARACTER_STORE" ]; then nl -ba "$CHARACTER_STORE" | head -n 260; else echo "CharacterStore.kt missing"; fi
           ASSET_DIR="$PROJECT/app/src/main/assets/hogwarts"
           mkdir -p "$ASSET_DIR"
           # Keep the original wallpapers, dock art, and companion source assets together.
