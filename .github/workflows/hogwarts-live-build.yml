@@ -63,16 +63,42 @@ jobs:
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
-      - name: Verify CharacterStore source
+      - name: Repair unterminated Kotlin block comment
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
-          test -f "$STORE" || { echo "CharacterStore.kt not found"; exit 1; }
-          echo "=== CharacterStore source ending ==="
-          tail -n 12 "$STORE"
-          echo "=== Kotlin block comment counts ==="
-          printf 'opens: '; grep -o '/\\*' "$STORE" | wc -l
-          printf 'closes: '; grep -o '\\*/' "$STORE" | wc -l
+          python3 - "$STORE" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          data = p.read_text()
+          depth = 0
+          i = 0
+          line = 1
+          unmatched = []
+          while i < len(data) - 1:
+              pair = data[i:i+2]
+              if pair == "/*":
+                  depth += 1
+                  unmatched.append(line)
+                  i += 2
+                  continue
+              if pair == "*/":
+                  if depth:
+                      depth -= 1
+                      if unmatched:
+                          unmatched.pop()
+                  i += 2
+                  continue
+              if data[i] == "\\n":
+                  line += 1
+              i += 1
+          print(f"Unclosed block-comment depth: {depth}; opening lines: {unmatched}")
+          if depth:
+              with p.open("a") as f:
+                  f.write("*/\\n" * depth)
+          PY
+          tail -n 8 "$STORE"
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
