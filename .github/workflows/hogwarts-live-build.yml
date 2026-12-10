@@ -480,7 +480,7 @@ jobs:
           s=re.sub(r'android:icon="[^"]+"', 'android:icon="@drawable/hogwarts_owl"', s)
           s=re.sub(r'android:roundIcon="[^"]+"', 'android:roundIcon="@drawable/hogwarts_owl"', s)
           # Remove the old Eye-themed TV banner; let Android TV use the Owl Friend icon.
-          s=re.sub(r'\\s+android:banner="[^"]+"', '', s)
+          s=re.sub(r'\s+android:banner="[^"]+"', '', s)
           app=re.search(r'<application\b[^>]*>', s, re.S)
           if not app: raise SystemExit("AndroidManifest has no application element")
           tag=app.group(0)
