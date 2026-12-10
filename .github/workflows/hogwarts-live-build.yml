@@ -250,7 +250,7 @@ jobs:
           KOTLIN
           # Use the original Owl Friend picture as the Android launcher icon.
           mkdir -p "source/$PROJECT/app/src/main/res/drawable-nodpi"
-          cp "../hogwarts-assets/owl friend 2.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
+          cp "hogwarts-assets/owl friend 2.png" "source/$PROJECT/app/src/main/res/drawable-nodpi/hogwarts_owl.png"
           MANIFEST="source/$PROJECT/app/src/main/AndroidManifest.xml"
           python3 - "$MANIFEST" <<'PY'
           from pathlib import Path
