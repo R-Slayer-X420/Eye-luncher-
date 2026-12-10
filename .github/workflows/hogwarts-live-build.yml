@@ -42,16 +42,12 @@ jobs:
           PROJECT="$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)"
           test -n "$PROJECT" || { echo "Android source project missing"; exit 1; }
           echo "Android project: $PROJECT"
-          # Preserve the Android project source exactly as supplied.
           ASSET_DIR="$PROJECT/app/src/main/assets/hogwarts"
           mkdir -p "$ASSET_DIR"
-          # Keep the original wallpapers, dock art, and companion source assets together.
           find ../hogwarts-assets -maxdepth 1 -type f \( \
             -iname '*.mp4' -o -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' \
             -o -iname '*.webp' -o -iname '*.gif' -o -iname '*.json' \
           \) -exec cp -n {} "$ASSET_DIR/" \;
-          # Include the supplied owl packs as unpacked assets so model/animation files
-          # are available to the app without shipping an opaque nested ZIP.
           mkdir -p "$ASSET_DIR/owl-buddy" "$ASSET_DIR/owl-3d"
           if [ -f ../hogwarts-assets/Owl_Buddy_Asset_Pack.zip ]; then
             unzip -oq ../hogwarts-assets/Owl_Buddy_Asset_Pack.zip -d "$ASSET_DIR/owl-buddy"
@@ -59,19 +55,18 @@ jobs:
           if [ -f ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip ]; then
             unzip -oq ../hogwarts-assets/Hogwarts_Owl_3D_Asset_Pack.zip -d "$ASSET_DIR/owl-3d"
           fi
-          echo "=== Included Hogwarts asset summary ==="
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
-      - name: Repair unterminated Kotlin block comment
+      - name: Inspect actual CharacterStore source (no blind edits)
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
-          test -f "$STORE"
-          # CharacterStore has two unterminated nested comments; close both
-          # with real line breaks so the Kotlin declarations remain visible.
-          printf '*/\n*/\n' >> "$STORE"
-          tail -n 8 "$STORE"
+          echo "=== Gradle source file: $STORE ==="
+          test -f "$STORE" || { echo "CharacterStore.kt not found at expected package path"; find "source/$PROJECT/app/src/main" -iname '*CharacterStore*' -print; exit 1; }
+          echo "=== CharacterStore.kt with line numbers ==="
+          nl -ba "$STORE" | sed -n '1,280p'
+          echo "=== Kotlin compiler will now test the unmodified source ==="
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
@@ -86,5 +81,3 @@ jobs:
           name: Hogwarts-Live-new-build
           path: source/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-
-
