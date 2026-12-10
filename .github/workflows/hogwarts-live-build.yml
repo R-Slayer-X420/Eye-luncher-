@@ -1,4 +1,4 @@
-name: Build Hogwarts Live APK # fresh Hogwarts home-screen rebuild
+name: Build Hogwarts Live APK # Hogwarts home-screen compile fix
 on:
   workflow_dispatch:
   push:
@@ -140,7 +140,7 @@ jobs:
                   root.isFocusableInTouchMode=true
                   root.requestFocus()
               }
-              private fun owlSprite():Bitmap?=try{val b=bitmap("owl friend 2.png")?:return null;Bitmap.createBitmap(b,0,0,b.width/5,b.height/3)}catch(_:Exception){null}
+              private fun owlSprite():Bitmap? { return try { val b=bitmap("owl friend 2.png") ?: return null; Bitmap.createBitmap(b,0,0,b.width/5,b.height/3) } catch(_:Exception) { null } }
           
               private fun discoverApps(){
                   Thread{
