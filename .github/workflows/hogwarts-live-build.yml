@@ -40,6 +40,11 @@ jobs:
           find "$PROJECT" -maxdepth 5 -type f | sort | head -250
           echo "=== Kotlin/Java entry points ==="
           find "$PROJECT/app/src/main" -type f \( -name "*.kt" -o -name "*.java" -o -name "*.xml" \) -print | sort
+          # Repair the dangling block-comment terminator in the bundled owl companion store source.
+          CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
+          if [ -n "$CHARACTER_STORE" ]; then
+            printf "\n*/\n" >> "$CHARACTER_STORE"
+          fi
           mkdir -p "$PROJECT/app/src/main/assets/hogwarts"
           cp ../hogwarts-assets/*.mp4 "$PROJECT/app/src/main/assets/hogwarts/" || true
           cp ../hogwarts-assets/*.png "$PROJECT/app/src/main/assets/hogwarts/" || true
