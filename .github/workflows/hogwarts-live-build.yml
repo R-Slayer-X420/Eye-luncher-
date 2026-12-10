@@ -4,6 +4,10 @@ on:
   push:
     paths:
       - '.github/workflows/hogwarts-live-build.yml'
+concurrency:
+  group: hogwarts-live-apk
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -35,11 +39,7 @@ jobs:
           unzip -q EyeLauncher.zip -d extracted
           PROJECT="$(find extracted -name settings.gradle -o -name settings.gradle.kts | head -n 1 | xargs -r dirname)"
           test -n "$PROJECT" || { echo "Android source project missing"; exit 1; }
-          echo "PROJECT_ROOT=$PROJECT"
-          echo "=== Android project files ==="
-          find "$PROJECT" -maxdepth 5 -type f | sort | head -250
-          echo "=== Kotlin/Java entry points ==="
-          find "$PROJECT/app/src/main" -type f \( -name "*.kt" -o -name "*.java" -o -name "*.xml" \) -print | sort
+          echo "Android project: $PROJECT"
           # Repair only genuinely unclosed nested Kotlin block comments.
           CHARACTER_STORE="$(find "$PROJECT/app/src/main" -name CharacterStore.kt -print -quit)"
           if [ -n "$CHARACTER_STORE" ]; then
@@ -60,8 +60,6 @@ jobs:
           else:
               print("No comment repair needed")
           PY
-            echo "=== CharacterStore final tail ==="
-            tail -12 "$CHARACTER_STORE"
           else
             echo "CharacterStore.kt not found; skipping optional owl store repair"
           fi
