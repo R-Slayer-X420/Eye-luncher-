@@ -58,15 +58,40 @@ jobs:
           find "$ASSET_DIR" -type f -printf '%P (%s bytes)\n' | sort
           test -n "$(find "$ASSET_DIR" -type f -name '*.mp4' -print -quit)" || { echo "No Hogwarts wallpaper videos found"; exit 1; }
           echo "$PROJECT" > ../project-path.txt
-      - name: Inspect actual CharacterStore source (no blind edits)
+      - name: Repair only the confirmed trailing Kotlin comment
         run: |
           PROJECT="$(cat project-path.txt)"
           STORE="source/$PROJECT/app/src/main/java/com/example/eyelauncher/CharacterStore.kt"
-          echo "=== Gradle source file: $STORE ==="
-          test -f "$STORE" || { echo "CharacterStore.kt not found at expected package path"; find "source/$PROJECT/app/src/main" -iname '*CharacterStore*' -print; exit 1; }
-          echo "=== CharacterStore.kt with line numbers ==="
-          nl -ba "$STORE" | sed -n '1,280p'
-          echo "=== Kotlin compiler will now test the unmodified source ==="
+          test -f "$STORE"
+          python3 - "$STORE" <<'PY'
+          import sys
+          from pathlib import Path
+          p = Path(sys.argv[1])
+          s = p.read_text()
+          # Kotlin block comments can nest. Count delimiters and add only the
+          # number of closers required at EOF; never insert arbitrary pairs.
+          depth = 0
+          i = 0
+          while i < len(s) - 1:
+              pair = s[i:i+2]
+              if pair == "/*":
+                  depth += 1
+                  i += 2
+              elif pair == "*/":
+                  depth -= 1
+                  i += 2
+              else:
+                  i += 1
+          if depth < 0:
+              raise SystemExit(f"Unexpected extra Kotlin comment closer: depth={depth}")
+          if depth:
+              print(f"Closing {depth} unterminated Kotlin block comment(s) at EOF")
+              p.write_text(s + ("\n*/" * depth) + "\n")
+          else:
+              print("Kotlin block comments are already balanced; source unchanged")
+          PY
+          echo "=== Exact source tail ==="
+          tail -n 35 "$STORE"
       - name: Build APK
         run: |
           PROJECT="$(cat project-path.txt)"
